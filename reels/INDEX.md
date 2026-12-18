@@ -1,6 +1,6 @@
-# Reel library
+# Video library
 
-0 reels. Newest first.
+0 videos. Newest first.
 
-| Saved | Author | Title | Summary | Tags |
-|---|---|---|---|---|
+| Saved | Source | Author | Title | Summary | Tags |
+|---|---|---|---|---|---|

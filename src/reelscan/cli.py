@@ -1,6 +1,6 @@
 """Command line entry point.
 
-    reel <url-or-video-file> [...]   scan one or more reels
+    reel <url-or-video-file> [...]   scan Instagram reels, YouTube videos, local files
     reel index                       rebuild reels/INDEX.md
 """
 
@@ -15,10 +15,11 @@ import time
 from pathlib import Path
 
 from . import media, note
-from .download import FetchError, fetch_url, from_file, shortcode, slug
+from .download import FetchError, fetch_url, from_file, slug, video_id
 from .transcribe import DEFAULT_MODEL
 
 ROOT = Path(__file__).resolve().parents[2]
+MAX_OCR_FRAMES = 300  # long videos get a wider frame interval
 
 
 def _load_env() -> None:
@@ -43,7 +44,7 @@ def _existing(library: Path, reel_id: str) -> Path | None:
 
 def scan(target: str, args: argparse.Namespace, library: Path) -> Path:
     is_file = Path(target).expanduser().exists()
-    known_id = slug(Path(target).stem) if is_file else shortcode(target)
+    known_id = slug(Path(target).stem) if is_file else video_id(target)
     if known_id and not args.force and (done := _existing(library, known_id)):
         print(f"• already saved: {done / 'note.md'}  (use --force to redo)")
         return done / "note.md"
@@ -69,11 +70,13 @@ def scan(target: str, args: argparse.Namespace, library: Path) -> Path:
 
     info = media.probe(reel.video)
     reel.duration = reel.duration or info["duration"]
+    print(f"  {reel.platform} · {media.fmt_ts(reel.duration)} long")
 
     frames, ocr_blocks, sheet = [], [], None
     if info["has_video"]:
-        print("  reading on-screen text…")
-        frames = media.sample_frames(reel.video, folder / "frames", every=args.frame_every)
+        every = max(args.frame_every, reel.duration / MAX_OCR_FRAMES)
+        print(f"  reading on-screen text (a frame every {every:.0f}s)…")
+        frames = media.sample_frames(reel.video, folder / "frames", every=every)
         sheet = media.contact_sheet(frames, folder / "frames.jpg")
         if not args.no_ocr:
             from .ocr import read_frames
@@ -114,15 +117,16 @@ def main(argv: list[str] | None = None) -> int:
         print(note.rebuild_index(library))
         return 0
 
-    p = argparse.ArgumentParser(prog="reel", description="Scan Instagram reels into Markdown notes.")
-    p.add_argument("targets", nargs="+", help="reel URLs and/or local video files")
+    p = argparse.ArgumentParser(prog="reel", description="Scan Instagram reels and YouTube videos into Markdown notes.")
+    p.add_argument("targets", nargs="+", help="Instagram/YouTube URLs and/or local video files")
     p.add_argument("--cookies-from-browser", default=os.environ.get("REEL_COOKIES_BROWSER") or None,
-                   metavar="BROWSER", help="use your Instagram login from chrome/safari/firefox/brave")
+                   metavar="BROWSER", help="use your Instagram/YouTube login from chrome/safari/firefox/brave")
     p.add_argument("--model", default=os.environ.get("REEL_WHISPER_MODEL") or DEFAULT_MODEL,
                    help=f"Whisper model (default {DEFAULT_MODEL})")
     p.add_argument("--language", default=os.environ.get("REEL_LANGUAGE") or None,
                    help="force the spoken language, e.g. es or en (default: auto-detect)")
-    p.add_argument("--frame-every", type=float, default=1.0, help="seconds between OCR frames")
+    p.add_argument("--frame-every", type=float, default=1.0,
+                   help="min seconds between OCR frames (long videos use fewer frames)")
     p.add_argument("--no-ocr", action="store_true", help="skip on-screen text")
     p.add_argument("--keep-frames", action="store_true", help="keep every sampled frame")
     p.add_argument("--no-video", action="store_true", help="delete the video after scanning")

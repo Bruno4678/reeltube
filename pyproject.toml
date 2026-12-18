@@ -5,7 +5,7 @@ description = "Download Instagram reels, transcribe the audio, read the on-scree
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
-    "yt-dlp>=2025.1.1",      # downloads the reel + caption/metadata
+    "yt-dlp[default,deno]>=2026.12.12",  # downloads + metadata; deno/ejs are needed for YouTube
     "mlx-whisper>=0.4.2",    # speech-to-text on the Apple Silicon GPU
     "ocrmac>=1.0.0",         # on-screen text via Apple's Vision framework
     "pillow>=10.0",          # contact sheet of frames

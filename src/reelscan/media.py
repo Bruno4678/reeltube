@@ -66,7 +66,7 @@ def contact_sheet(frames: list[tuple[float, Path]], out: Path, cols: int = 4, ro
         x, y = (i % cols) * tile_w, (i // cols) * tile_h
         sheet.paste(im, (x, y))
         label = fmt_ts(t)
-        draw.rectangle((x, y, x + 72, y + 30), fill="black")
+        draw.rectangle((x, y, x + draw.textlength(label, font=font) + 12, y + 30), fill="black")
         draw.text((x + 6, y + 3), label, fill="white", font=font)
 
     sheet.save(out, quality=85)
@@ -75,4 +75,5 @@ def contact_sheet(frames: list[tuple[float, Path]], out: Path, cols: int = 4, ro
 
 def fmt_ts(seconds: float) -> str:
     s = int(seconds)
-    return f"{s // 60:02d}:{s % 60:02d}"
+    h, m, s = s // 3600, s % 3600 // 60, s % 60
+    return f"{h}:{m:02d}:{s:02d}" if h else f"{m:02d}:{s:02d}"
