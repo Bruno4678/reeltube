@@ -1,0 +1,9 @@
+.venv/
+__pycache__/
+*.pyc
+.env
+
+# Reel library: keep the notes, skip the heavy media
+reels/.incoming/
+reels/*/video.*
+reels/*/frames/
