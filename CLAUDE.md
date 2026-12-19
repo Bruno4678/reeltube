@@ -1,4 +1,4 @@
-# Reel Repo
+# reeltube
 
 This repo turns Instagram reels and YouTube videos (including Shorts) into Markdown notes.
 The user sends links (or video files) in chat; you scan them with the `reel` tool and then

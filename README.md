@@ -1,4 +1,4 @@
-# Reel Repo
+# reeltube
 
 Send Claude an Instagram reel or a YouTube video (including Shorts) and get back a note
 with everything useful in it: what was said, what was written on screen, the caption or
