@@ -3,7 +3,6 @@ __pycache__/
 *.pyc
 .env
 
-# Reel library: keep the notes, skip the heavy media
-reels/.incoming/
-reels/*/video.*
-reels/*/frames/
+# Video library: notes hold other people's content (transcripts, captions),
+# so the whole folder stays on this machine and is never pushed.
+reels/

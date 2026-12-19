@@ -39,8 +39,12 @@ reels/
                    timestamped transcript, on-screen text
     frames.jpg     4×3 grid of frames with timestamps
     data.json      the same data, machine readable
-    video.mp4      the video itself, max 720p (not committed to git)
+    video.mp4      the video itself, max 720p
 ```
+
+The whole `reels/` folder stays on your Mac. It's in `.gitignore` because the notes contain
+other people's content, so pushing this repo only publishes the tool, never your library.
+The folder is created on the first scan.
 
 ## Setup (already done on this Mac)
 
