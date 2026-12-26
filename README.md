@@ -66,6 +66,7 @@ Put settings in a `.env` file (see [.env.example](.env.example)) or pass them as
 | `REEL_WHISPER_MODEL=…` | `--model …` | Choose another Whisper model (e.g. `mlx-community/whisper-small-mlx`) |
 | | `--no-video` | Delete the video after scanning |
 | | `--force` | Scan a reel again even if it's already saved |
+| | `--keep-subtitles` | Keep burned-in subtitles in the on-screen text (they're dropped by default because they repeat the transcript) |
 
 ## Limits
 

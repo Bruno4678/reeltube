@@ -72,7 +72,14 @@ def scan(target: str, args: argparse.Namespace, library: Path) -> Path:
     reel.duration = reel.duration or info["duration"]
     print(f"  {reel.platform} · {media.fmt_ts(reel.duration)} long")
 
-    frames, ocr_blocks, sheet = [], [], None
+    # Transcribe first: the OCR step uses the transcript to spot burned-in subtitles.
+    transcript = None
+    if info["has_audio"]:
+        print("  transcribing audio…")
+        from .transcribe import transcribe
+        transcript = transcribe(reel.video, model=args.model, language=args.language)
+
+    frames, ocr_blocks, sheet, subs_removed = [], [], None, 0
     if info["has_video"]:
         every = max(args.frame_every, reel.duration / MAX_OCR_FRAMES)
         print(f"  reading on-screen text (a frame every {every:.0f}s)…")
@@ -80,21 +87,19 @@ def scan(target: str, args: argparse.Namespace, library: Path) -> Path:
         sheet = media.contact_sheet(frames, folder / "frames.jpg")
         if not args.no_ocr:
             from .ocr import read_frames
-            ocr_blocks = read_frames(frames)
-
-    transcript = None
-    if info["has_audio"]:
-        print("  transcribing audio…")
-        from .transcribe import transcribe
-        transcript = transcribe(reel.video, model=args.model, language=args.language)
+            # Subtitles can only be told apart from slides when frames are close together.
+            drop = not args.keep_subtitles and every <= 2
+            ocr_blocks, subs_removed = read_frames(
+                frames, (transcript or {}).get("segments"), drop_subs=drop)
 
     data = {
         "reel": {k: (str(v) if isinstance(v, Path) else v) for k, v in vars(reel).items()},
         "transcript": transcript,
         "on_screen_text": ocr_blocks,
+        "subtitle_lines_removed": subs_removed,
     }
     (folder / "data.json").write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-    path = note.write_note(folder, reel, transcript, ocr_blocks, sheet)
+    path = note.write_note(folder, reel, transcript, ocr_blocks, sheet, subs_removed)
 
     if not args.keep_frames:
         shutil.rmtree(folder / "frames", ignore_errors=True)
@@ -103,8 +108,9 @@ def scan(target: str, args: argparse.Namespace, library: Path) -> Path:
 
     words = len((transcript or {}).get("text", "").split())
     lang = (transcript or {}).get("language") or "-"
+    subs = f" ({subs_removed} subtitle lines dropped)" if subs_removed else ""
     print(f"✓ {path}\n  {time.time() - t0:.0f}s · language {lang} · {words} spoken words · "
-          f"{len(ocr_blocks)} on-screen text blocks")
+          f"{len(ocr_blocks)} on-screen text blocks{subs}")
     return path
 
 
@@ -128,6 +134,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--frame-every", type=float, default=1.0,
                    help="min seconds between OCR frames (long videos use fewer frames)")
     p.add_argument("--no-ocr", action="store_true", help="skip on-screen text")
+    p.add_argument("--keep-subtitles", action="store_true",
+                   help="keep burned-in subtitles in the on-screen text (dropped by default)")
     p.add_argument("--keep-frames", action="store_true", help="keep every sampled frame")
     p.add_argument("--no-video", action="store_true", help="delete the video after scanning")
     p.add_argument("--force", action="store_true", help="re-scan reels that are already saved")

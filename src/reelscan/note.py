@@ -60,7 +60,7 @@ def _paragraphs(segments: list[dict]) -> list[dict]:
 
 
 def write_note(folder: Path, reel: Reel, transcript: dict | None, ocr_blocks: list[dict],
-               sheet: Path | None) -> Path:
+               sheet: Path | None, subtitles_removed: int = 0) -> Path:
     meta = {
         "id": reel.id,
         "platform": reel.platform,
@@ -116,6 +116,8 @@ def write_note(folder: Path, reel: Reel, transcript: dict | None, ocr_blocks: li
         out += [f"{_ts(reel, s['start'])} {s['text']}  " for s in transcript["segments"]] + [""]
 
     out += ["## On-screen text", ""]
+    if subtitles_removed:
+        out += ["_Burned-in subtitles were left out: they repeat the transcript._", ""]
     if not ocr_blocks:
         out += ["_No on-screen text found._"]
     for b in ocr_blocks:
