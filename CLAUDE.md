@@ -1,6 +1,7 @@
 # reeltube
 
-This repo turns Instagram reels and YouTube videos (including Shorts) into Markdown notes.
+This repo turns Instagram reels, Instagram slideshows (carousels and image posts) and YouTube
+videos (including Shorts) into Markdown notes.
 The user sends links (or video files) in chat; you scan them with the `reel` tool and then
 write up what matters. Other sites yt-dlp supports (TikTok, X, Vimeo...) usually work too.
 
@@ -18,6 +19,12 @@ write up what matters. Other sites yt-dlp supports (TikTok, X, Vimeo...) usually
 2. For each video, read `note.md` (caption or description, chapters, transcript, on-screen
    text) and look at `frames.jpg` in the same folder (a 4×3 grid of timestamped frames) for
    what is only visual.
+   - Slideshows (`kind: "slides"` in the front matter, `IG slides` in the index) have a
+     `## Slides` section instead: each slide's image, its OCR text, and for video slides a
+     transcript and on-screen text. Look at `slides.jpg` (all slides in one grid), then open
+     the individual images in `slides/` and read them yourself. The OCR text is a guide only:
+     it scrambles multi-column layouts and misses charts, tables, handwriting and the order of
+     arrows or diagrams. Open every slide that has more than a short line of text.
 3. Fill in the note by editing it in place:
    - Front matter: `title` (8 words max), `summary` (one sentence), `tags` (3–6, lowercase,
      no `#`) and `status: "done"`. Keep the values JSON-encoded (quoted strings, `[...]` lists).
@@ -32,9 +39,11 @@ write up what matters. Other sites yt-dlp supports (TikTok, X, Vimeo...) usually
    - Long videos (over ~5 minutes): organise Key information by topic or chapter, and start
      each group with the timestamp link copied from the transcript (YouTube timestamps in the
      note already link to that moment), so the user can jump to it.
+   - Slideshows: follow the slides' own structure (one group per slide or step, citing
+     "slide 3"), and keep every number, list item and name shown on them.
    - YouTube descriptions are often full of sponsor codes and social links: keep only the
      links that relate to the content.
-   - Leave Caption/Description, Chapters, Transcript and On-screen text as they are. Only
+   - Leave Caption/Description, Chapters, Transcript, On-screen text and Slides as they are. Only
      correct a transcription error when the caption or on-screen text proves the right
      spelling (a name, a brand).
 4. Run `uv run reel index` to refresh `reels/INDEX.md`.

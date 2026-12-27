@@ -1,9 +1,10 @@
 # reeltube
 
-Send Claude an Instagram reel or a YouTube video (including Shorts) and get back a note
-with everything useful in it: what was said, what was written on screen, the caption or
-description, and a short write-up of the key details (places, products, prices, steps,
-links...). Long YouTube videos get timestamped sections that link to the exact moment.
+Send Claude an Instagram reel, an Instagram slideshow (carousel or image post) or a YouTube
+video (including Shorts) and get back a note with everything useful in it: what was said,
+what was written on screen or on each slide, the caption or description, and a short
+write-up of the key details (places, products, prices, steps, links...). Long YouTube videos
+get timestamped sections that link to the exact moment.
 
 Everything except the write-up runs locally on your Mac. Speech-to-text uses Whisper on the
 Apple Silicon GPU and on-screen text uses Apple's built-in Vision OCR. No API keys are
@@ -14,6 +15,7 @@ needed.
 Open this folder in Claude Code and paste one or more links:
 
 > https://www.instagram.com/reel/XXXXXXXXXXX/
+> https://www.instagram.com/p/XXXXXXXXXXX/        (slideshow or image post)
 > https://www.youtube.com/watch?v=XXXXXXXXXXX
 
 Claude runs the scanner, reads the result (and a grid of frames from the video), fills in
@@ -40,6 +42,10 @@ reels/
     frames.jpg     4×3 grid of frames with timestamps
     data.json      the same data, machine readable
     video.mp4      the video itself, max 720p
+  2026-12-05_someone_YYYYYYYYYYY/           a slideshow
+    note.md        each slide's image and text (video slides: transcript too)
+    slides/        every slide: 01.jpg, 02.jpg, 03.mp4...
+    slides.jpg     all slides in one grid
 ```
 
 The whole `reels/` folder stays on your Mac. It's in `.gitignore` because the notes contain

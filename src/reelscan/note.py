@@ -1,4 +1,4 @@
-"""Write a video's note.md and rebuild the library index.
+"""Write a video's (or slideshow's) note.md and rebuild the library index.
 
 Front matter values are JSON (which is also valid YAML), so it can be read back
 without a YAML dependency and stays readable in Obsidian/GitHub.
@@ -14,7 +14,7 @@ from .download import Reel
 from .media import fmt_ts
 
 PENDING = "_Pending: Claude fills this in._"
-FIELDS = ["id", "platform", "url", "author", "author_name", "source_title", "posted", "processed",
+FIELDS = ["id", "platform", "kind", "url", "author", "author_name", "source_title", "posted", "processed",
           "duration", "language", "status", "title", "summary", "tags"]
 LONG_VIDEO = 180       # seconds; longer transcripts are grouped into paragraphs
 PARAGRAPH_SECONDS = 60
@@ -59,11 +59,12 @@ def _paragraphs(segments: list[dict]) -> list[dict]:
     return paras
 
 
-def write_note(folder: Path, reel: Reel, transcript: dict | None, ocr_blocks: list[dict],
-               sheet: Path | None, subtitles_removed: int = 0) -> Path:
+def _head(reel: Reel, kind: str, language: str = "") -> list[str]:
+    """Front matter, title block and the sections Claude fills in."""
     meta = {
         "id": reel.id,
         "platform": reel.platform,
+        "kind": kind,
         "url": reel.url,
         "author": reel.author,
         "author_name": reel.author_name,
@@ -71,7 +72,7 @@ def write_note(folder: Path, reel: Reel, transcript: dict | None, ocr_blocks: li
         "posted": reel.posted,
         "processed": datetime.now().strftime("%Y-%m-%dT%H:%M"),
         "duration": round(reel.duration),
-        "language": (transcript or {}).get("language") or "",
+        "language": language,
         "status": "pending",
         "title": "",
         "summary": "",
@@ -83,50 +84,99 @@ def write_note(folder: Path, reel: Reel, transcript: dict | None, ocr_blocks: li
     if reel.title:
         byline = " ".join(x for x in (reel.author_name, f"({handle})" if handle else "") if x)
         out += [f"# {reel.title}", "", f"By {byline}" if byline else "", ""]
+    elif kind == "slides":
+        out += [f"# Post by {handle or 'unknown'}", ""]
     else:
         out += [f"# Reel by {handle or 'local video'}", ""]
 
     stats = [f"{label} {value:,}" for label, value in
              (("♥", reel.likes), ("💬", reel.comments), ("▶", reel.views)) if value]
     out += [f"<{reel.url}>" if reel.url.startswith("http") else f"`{reel.url}`", ""]
-    details = [f"Posted {reel.posted}" if reel.posted else "", f"{fmt_ts(reel.duration)} long",
-               " · ".join(stats)]
+    if kind == "slides":
+        n = len(reel.slides)
+        size = "1 image" if n == 1 and reel.slides[0]["kind"] == "image" else f"Slideshow of {n} slides"
+    else:
+        size = f"{fmt_ts(reel.duration)} long"
+    details = [f"Posted {reel.posted}" if reel.posted else "", size, " · ".join(stats)]
     out += [" · ".join(d for d in details if d), ""]
 
     out += ["## Summary", "", PENDING, ""]
     out += ["## Key information", "", PENDING, ""]
+    return out
+
+
+def _caption(reel: Reel) -> list[str]:
+    label = "Description" if reel.platform == "youtube" else "Caption"
+    return [f"## {label}", "", _quote(reel.caption) if reel.caption else f"_No {label.lower()}._", ""]
+
+
+def _transcript_lines(reel: Reel, transcript: dict | None, duration: float) -> list[str]:
+    if transcript is None:
+        return ["_No audio track._", ""]
+    if not transcript["segments"]:
+        return ["_No speech detected (music only or silence)._", ""]
+    if duration > LONG_VIDEO:
+        out = []
+        for p in _paragraphs(transcript["segments"]):
+            out += [f"{_ts(reel, p['start'])} {p['text']}", ""]
+        return out
+    return [f"{_ts(reel, s['start'])} {s['text']}  " for s in transcript["segments"]] + [""]
+
+
+def _screen_text_lines(reel: Reel, blocks: list[dict], subtitles_removed: int) -> list[str]:
+    out = []
+    if subtitles_removed:
+        out += ["_Burned-in subtitles were left out: they repeat the transcript._", ""]
+    if not blocks:
+        out += ["_No on-screen text found._"]
+    for b in blocks:
+        out += [f"- {_ts(reel, b['t'])} " + b["text"].replace("\n", " / ")]
+    return out + [""]
+
+
+def write_note(folder: Path, reel: Reel, transcript: dict | None, ocr_blocks: list[dict],
+               sheet: Path | None, subtitles_removed: int = 0) -> Path:
+    out = _head(reel, "video", (transcript or {}).get("language") or "")
 
     if reel.chapters:
         out += ["## Chapters", ""]
         out += [f"- {_ts(reel, c['start'])} {c['title']}" for c in reel.chapters] + [""]
 
-    label = "Description" if reel.platform == "youtube" else "Caption"
-    out += [f"## {label}", ""]
-    out += [_quote(reel.caption) if reel.caption else f"_No {label.lower()}._", ""]
-
-    out += ["## Transcript", ""]
-    if transcript is None:
-        out += ["_No audio track._", ""]
-    elif not transcript["segments"]:
-        out += ["_No speech detected (music only or silence)._", ""]
-    elif reel.duration > LONG_VIDEO:
-        for p in _paragraphs(transcript["segments"]):
-            out += [f"{_ts(reel, p['start'])} {p['text']}", ""]
-    else:
-        out += [f"{_ts(reel, s['start'])} {s['text']}  " for s in transcript["segments"]] + [""]
-
-    out += ["## On-screen text", ""]
-    if subtitles_removed:
-        out += ["_Burned-in subtitles were left out: they repeat the transcript._", ""]
-    if not ocr_blocks:
-        out += ["_No on-screen text found._"]
-    for b in ocr_blocks:
-        body = b["text"].replace("\n", " / ")
-        out += [f"- {_ts(reel, b['t'])} {body}"]
-    out += [""]
+    out += _caption(reel)
+    out += ["## Transcript", ""] + _transcript_lines(reel, transcript, reel.duration)
+    out += ["## On-screen text", ""] + _screen_text_lines(reel, ocr_blocks, subtitles_removed)
 
     if sheet:
         out += ["## Frames", "", f"![Frames from the video]({sheet.name})", ""]
+
+    note = folder / "note.md"
+    note.write_text("\n".join(out), encoding="utf-8")
+    return note
+
+
+def write_slides_note(folder: Path, reel: Reel, slides: list[dict], sheet: Path | None) -> Path:
+    """A carousel or image post: one section per slide with its image and its text."""
+    language = next(((s.get("transcript") or {}).get("language") for s in slides
+                     if (s.get("transcript") or {}).get("language")), "")
+    out = _head(reel, "slides", language)
+    out += _caption(reel)
+
+    total = len(slides)
+    out += ["## Slides", ""]
+    for s in slides:
+        if s["kind"] == "image":
+            out += [f"### Slide {s['n']} of {total}", "", f"![Slide {s['n']}]({s['file']})", ""]
+            out += [_quote(s["text"]) if s.get("text") else "_No text on this slide._", ""]
+        else:
+            out += [f"### Slide {s['n']} of {total} · video, {fmt_ts(s.get('duration', 0))}", "",
+                    f"[Watch]({s['file']})", "", "**Transcript**", ""]
+            out += _transcript_lines(reel, s.get("transcript"), s.get("duration", 0))
+            out += ["**On-screen text**", ""]
+            out += _screen_text_lines(reel, s.get("on_screen_text") or [],
+                                      s.get("subtitle_lines_removed", 0))
+
+    if sheet:
+        out += ["## All slides", "", f"![All slides]({sheet.name})", ""]
 
     note = folder / "note.md"
     note.write_text("\n".join(out), encoding="utf-8")
@@ -153,6 +203,8 @@ def rebuild_index(library: Path) -> Path:
         author = f"@{m['author']}" if m.get("author") and m["author"] != "local" else "local"
         platform = m.get("platform") or "instagram"
         source = PLATFORM_LABEL.get(platform, platform)
+        if m.get("kind") == "slides":
+            source += " slides"
         out.append(f"| {processed[:10]} | {source} | {_cell(author)} | [{_cell(title)}]({folder}/note.md) "
                    f"| {_cell(m.get('summary', ''))} | {_cell(tags)} |")
     index = library / "INDEX.md"

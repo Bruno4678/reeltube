@@ -1,4 +1,8 @@
-"""Fetch a video (Instagram, YouTube, or anything yt-dlp supports) or take a local file."""
+"""Fetch a video (Instagram, YouTube, or anything yt-dlp supports) or take a local file.
+
+Instagram posts can also be carousels (slideshows) of images and videos, or a
+single image. Those are downloaded slide by slide into slides/ instead.
+"""
 
 from __future__ import annotations
 
@@ -9,6 +13,7 @@ from datetime import datetime
 from pathlib import Path
 
 from yt_dlp import YoutubeDL
+from yt_dlp.networking import Request
 from yt_dlp.utils import DownloadError
 
 
@@ -20,7 +25,7 @@ class FetchError(RuntimeError):
 class Reel:
     id: str
     url: str
-    video: Path
+    video: Path | None       # None for image-only posts and carousels
     platform: str = "local"  # instagram, youtube, local, or another yt-dlp site
     author: str = ""         # handle without @
     author_name: str = ""    # display name / channel name
@@ -32,6 +37,7 @@ class Reel:
     comments: int | None = None
     views: int | None = None
     chapters: list[dict] = field(default_factory=list)  # [{start, title}]
+    slides: list[dict] = field(default_factory=list)    # carousels: [{n, kind, file}]
 
 
 _ID_PATTERNS = [
@@ -39,6 +45,7 @@ _ID_PATTERNS = [
     re.compile(r"(?:youtube\.com/(?:watch\?(?:[^#]*&)?v=|shorts/|live/|embed/|v/)|youtu\.be/)"
                r"([A-Za-z0-9_-]{11})"),
 ]
+_IMAGE_EXT = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp", "image/heic": ".heic"}
 
 
 def video_id(url: str) -> str | None:
@@ -53,37 +60,55 @@ def slug(text: str, limit: int = 40) -> str:
     return text[:limit] or "unknown"
 
 
-def fetch_url(url: str, dest: Path, cookies_browser: str | None = None) -> Reel:
-    """Download a video into `dest` (a scratch folder) and return its metadata."""
-    dest.mkdir(parents=True, exist_ok=True)
+def _options(dest: Path, cookies_browser: str | None, outtmpl: str = "video.%(ext)s") -> dict:
     opts = {
-        "outtmpl": str(dest / "video.%(ext)s"),
+        "outtmpl": str(dest / outtmpl),
         # 720p is plenty to read on-screen text and keeps long videos small.
         "format": "bv*[height<=720]+ba/b[height<=720]/bv*+ba/b",
         "merge_output_format": "mp4",
         "noplaylist": True,       # watch?v=X&list=Y -> just X
-        "playlist_items": "1",    # Instagram carousels: first video only
+        "playlist_items": "1",
         "quiet": True,
         "no_warnings": True,
         "noprogress": True,
     }
     if cookies_browser:
         opts["cookiesfrombrowser"] = (cookies_browser,)
+    return opts
 
+
+def _login_hint(error: Exception) -> str:
+    msg = str(error).lower()
+    if any(k in msg for k in ("login", "sign in", "rate-limit", "not a bot", "not available",
+                              "private video", "private account", "is private", "cookies",
+                              "age-restricted", "confirm your age", "empty media response",
+                              "registered users")):
+        return ("\n  The site wants a logged-in session for this one. Re-run with"
+                " --cookies-from-browser chrome (or safari/firefox), or set"
+                " REEL_COOKIES_BROWSER in .env.")
+    return ""
+
+
+def fetch_url(url: str, dest: Path, cookies_browser: str | None = None) -> Reel:
+    """Download a video or an Instagram slideshow into `dest` and return its metadata."""
+    dest.mkdir(parents=True, exist_ok=True)
+    opts = _options(dest, cookies_browser)
+    # Instagram image posts have no video formats: don't fail, they are handled below.
+    opts["ignore_no_formats_error"] = "instagram.com" in url
     try:
         with YoutubeDL(opts) as ydl:
-            info = ydl.sanitize_info(ydl.extract_info(url, download=True))
+            if "instagram.com" not in url:
+                info = ydl.sanitize_info(ydl.extract_info(url, download=True))
+            else:
+                # Look before downloading: a post may be a carousel or a single image.
+                raw = ydl.extract_info(url, download=False, process=False)
+                entries = list(raw.get("entries") or []) if raw.get("_type") == "playlist" else [raw]
+                if len(entries) == 1 and entries[0].get("formats"):
+                    info = ydl.sanitize_info(ydl.process_ie_result(raw, download=True))
+                else:
+                    return _fetch_slides(ydl, raw, entries, url, dest, opts)
     except DownloadError as e:
-        hint = ""
-        msg = str(e).lower()
-        if any(k in msg for k in ("login", "sign in", "rate-limit", "not a bot", "not available",
-                                  "private", "cookies", "age")):
-            hint = (
-                "\n  The site wants a logged-in session for this one. Re-run with"
-                " --cookies-from-browser chrome (or safari/firefox), or set"
-                " REEL_COOKIES_BROWSER in .env."
-            )
-        raise FetchError(f"Could not download {url}: {e}{hint}") from e
+        raise FetchError(f"Could not download {url}: {e}{_login_hint(e)}") from e
 
     if info.get("_type") == "playlist" and info.get("entries"):
         info = info["entries"][0]
@@ -92,7 +117,44 @@ def fetch_url(url: str, dest: Path, cookies_browser: str | None = None) -> Reel:
     video = next((p for p in done if p.exists()), None) or next(dest.glob("video.*"), None)
     if video is None:
         raise FetchError(f"Download finished but no video file was written for {url}")
+    return _reel_from_info(info, url, video)
 
+
+def _fetch_slides(ydl: YoutubeDL, raw: dict, entries: list[dict], url: str, dest: Path,
+                  opts: dict) -> Reel:
+    """Download every slide of a carousel (or a single-image post) into dest/slides/."""
+    slides_dir = dest / "slides"
+    slides_dir.mkdir(parents=True, exist_ok=True)
+    common = {k: raw.get(k) for k in ("extractor", "extractor_key", "webpage_url")}
+    slides = []
+    for n, entry in enumerate(entries, 1):
+        stem = f"{n:02d}"
+        if entry.get("formats"):  # a video slide
+            with YoutubeDL({**opts, "outtmpl": str(slides_dir / f"{stem}.%(ext)s")}) as one:
+                one.process_ie_result({**common, **entry}, download=True)
+            file = next(slides_dir.glob(f"{stem}.*"), None)
+            kind = "video"
+        elif thumbs := entry.get("thumbnails"):  # an image slide: take the largest version
+            best = max(thumbs, key=lambda t: (t.get("width") or 0) * (t.get("height") or 0))
+            with ydl.urlopen(Request(best["url"], headers={"Referer": "https://www.instagram.com/"})) as r:
+                ext = _IMAGE_EXT.get(r.headers.get("Content-Type", "").split(";")[0], ".jpg")
+                file = slides_dir / f"{stem}{ext}"
+                file.write_bytes(r.read())
+            kind = "image"
+        else:
+            continue
+        if file:
+            slides.append({"n": n, "kind": kind, "file": f"slides/{file.name}"})
+
+    if not slides:
+        raise FetchError(f"Found no images or videos in {url}")
+    info = {**raw, **{k: v for k, v in entries[0].items() if k not in raw}}
+    reel = _reel_from_info(ydl.sanitize_info(info), url, video=None)
+    reel.slides = slides
+    return reel
+
+
+def _reel_from_info(info: dict, url: str, video: Path | None) -> Reel:
     posted = ""
     if info.get("timestamp"):
         posted = datetime.fromtimestamp(info["timestamp"]).strftime("%Y-%m-%d")
@@ -115,7 +177,7 @@ def fetch_url(url: str, dest: Path, cookies_browser: str | None = None) -> Reel:
                 for c in info.get("chapters") or []]
 
     return Reel(
-        id=info.get("id") or video_id(url) or slug(url),
+        id=video_id(url) or info.get("id") or slug(url),
         url=info.get("webpage_url") or url,
         video=video,
         platform=platform,

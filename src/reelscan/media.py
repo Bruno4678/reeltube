@@ -1,4 +1,4 @@
-"""ffmpeg helpers: probe, frame sampling, contact sheet."""
+"""ffmpeg and image helpers: probe, frame sampling, contact sheets."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 
 def require_ffmpeg() -> None:
@@ -44,14 +44,17 @@ def sample_frames(video: Path, out_dir: Path, every: float = 1.0) -> list[tuple[
     return [(i * every, p) for i, p in enumerate(frames)]
 
 
-def contact_sheet(frames: list[tuple[float, Path]], out: Path, cols: int = 4, rows: int = 3,
+def contact_sheet(items: list[tuple[str, Path]], out: Path, cols: int = 4, max_tiles: int = 12,
                   tile_w: int = 270) -> Path | None:
-    """A grid of evenly spaced frames with timestamps, so the visuals can be read at a glance."""
-    if not frames:
+    """A labelled grid of images (video frames or slides), so the visuals can be read at a glance.
+
+    `items` are (label, image path). With more than `max_tiles`, evenly spaced ones are picked.
+    """
+    if not items:
         return None
-    n = min(len(frames), cols * rows)
-    step = len(frames) / n
-    picks = [frames[int(i * step)] for i in range(n)]
+    n = min(len(items), max_tiles)
+    step = len(items) / n
+    picks = [items[int(i * step)] for i in range(n)]
 
     with Image.open(picks[0][1]) as first:
         tile_h = round(tile_w * first.height / first.width)
@@ -60,12 +63,11 @@ def contact_sheet(frames: list[tuple[float, Path]], out: Path, cols: int = 4, ro
     draw = ImageDraw.Draw(sheet)
     font = ImageFont.load_default(size=22)
 
-    for i, (t, path) in enumerate(picks):
+    for i, (label, path) in enumerate(picks):
         with Image.open(path) as im:
-            im = im.convert("RGB").resize((tile_w, tile_h))
+            im = ImageOps.contain(im.convert("RGB"), (tile_w, tile_h))  # keep aspect, letterbox
         x, y = (i % cols) * tile_w, (i // cols) * tile_h
-        sheet.paste(im, (x, y))
-        label = fmt_ts(t)
+        sheet.paste(im, (x + (tile_w - im.width) // 2, y + (tile_h - im.height) // 2))
         draw.rectangle((x, y, x + draw.textlength(label, font=font) + 12, y + 30), fill="black")
         draw.text((x + 6, y + 3), label, fill="white", font=font)
 

@@ -1,6 +1,6 @@
 """Command line entry point.
 
-    reel <url-or-video-file> [...]   scan Instagram reels, YouTube videos, local files
+    reel <url-or-video-file> [...]   scan Instagram reels/slideshows, YouTube videos, local files
     reel index                       rebuild reels/INDEX.md
 """
 
@@ -66,52 +66,108 @@ def scan(target: str, args: argparse.Namespace, library: Path) -> Path:
     if folder.exists():
         shutil.rmtree(folder)
     incoming.rename(folder)
-    reel.video = folder / reel.video.name
 
-    info = media.probe(reel.video)
-    reel.duration = reel.duration or info["duration"]
-    print(f"  {reel.platform} · {media.fmt_ts(reel.duration)} long")
-
-    # Transcribe first: the OCR step uses the transcript to spot burned-in subtitles.
-    transcript = None
-    if info["has_audio"]:
-        print("  transcribing audio…")
-        from .transcribe import transcribe
-        transcript = transcribe(reel.video, model=args.model, language=args.language)
-
-    frames, ocr_blocks, sheet, subs_removed = [], [], None, 0
-    if info["has_video"]:
-        every = max(args.frame_every, reel.duration / MAX_OCR_FRAMES)
-        print(f"  reading on-screen text (a frame every {every:.0f}s)…")
-        frames = media.sample_frames(reel.video, folder / "frames", every=every)
-        sheet = media.contact_sheet(frames, folder / "frames.jpg")
-        if not args.no_ocr:
-            from .ocr import read_frames
-            # Subtitles can only be told apart from slides when frames are close together.
-            drop = not args.keep_subtitles and every <= 2
-            ocr_blocks, subs_removed = read_frames(
-                frames, (transcript or {}).get("segments"), drop_subs=drop)
-
-    data = {
-        "reel": {k: (str(v) if isinstance(v, Path) else v) for k, v in vars(reel).items()},
-        "transcript": transcript,
-        "on_screen_text": ocr_blocks,
-        "subtitle_lines_removed": subs_removed,
-    }
-    (folder / "data.json").write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-    path = note.write_note(folder, reel, transcript, ocr_blocks, sheet, subs_removed)
+    if reel.slides:
+        path, stats = _scan_slides(reel, folder, args)
+    else:
+        reel.video = folder / reel.video.name
+        print(f"  {reel.platform} · video")
+        v = analyse_video(reel.video, folder / "frames", args)
+        reel.duration = reel.duration or v["duration"]
+        sheet = media.contact_sheet([(media.fmt_ts(t), p) for t, p in v.pop("frames")],
+                                    folder / "frames.jpg")
+        _write_data(folder, reel, transcript=v["transcript"], on_screen_text=v["on_screen_text"],
+                    subtitle_lines_removed=v["subtitle_lines_removed"])
+        path = note.write_note(folder, reel, v["transcript"], v["on_screen_text"], sheet,
+                               v["subtitle_lines_removed"])
+        stats = _stats(v)
 
     if not args.keep_frames:
         shutil.rmtree(folder / "frames", ignore_errors=True)
     if args.no_video:
-        reel.video.unlink(missing_ok=True)
+        for video in [reel.video] + [folder / s["file"] for s in reel.slides if s["kind"] == "video"]:
+            if video:
+                video.unlink(missing_ok=True)
 
-    words = len((transcript or {}).get("text", "").split())
-    lang = (transcript or {}).get("language") or "-"
-    subs = f" ({subs_removed} subtitle lines dropped)" if subs_removed else ""
-    print(f"✓ {path}\n  {time.time() - t0:.0f}s · language {lang} · {words} spoken words · "
-          f"{len(ocr_blocks)} on-screen text blocks{subs}")
+    print(f"✓ {path}\n  {time.time() - t0:.0f}s · {stats}")
     return path
+
+
+def analyse_video(video: Path, frames_dir: Path, args: argparse.Namespace, indent: str = "  ") -> dict:
+    """Transcript plus on-screen text for one video file."""
+    info = media.probe(video)
+    duration = info["duration"]
+
+    # Transcribe first: the OCR step uses the transcript to spot burned-in subtitles.
+    transcript = None
+    if info["has_audio"]:
+        print(f"{indent}transcribing audio ({media.fmt_ts(duration)})…")
+        from .transcribe import transcribe
+        transcript = transcribe(video, model=args.model, language=args.language)
+
+    frames, blocks, removed = [], [], 0
+    if info["has_video"]:
+        every = max(args.frame_every, duration / MAX_OCR_FRAMES)
+        print(f"{indent}reading on-screen text (a frame every {every:.0f}s)…")
+        frames = media.sample_frames(video, frames_dir, every=every)
+        if not args.no_ocr:
+            from .ocr import read_frames
+            # Subtitles can only be told apart from slides when frames are close together.
+            drop = not args.keep_subtitles and every <= 2
+            blocks, removed = read_frames(frames, (transcript or {}).get("segments"), drop_subs=drop)
+
+    return {"duration": duration, "transcript": transcript, "on_screen_text": blocks,
+            "subtitle_lines_removed": removed, "frames": frames}
+
+
+def _scan_slides(reel, folder: Path, args: argparse.Namespace) -> tuple[Path, str]:
+    """A carousel or image post: read every image, analyse every video slide."""
+    from .ocr import read_lines
+
+    images = sum(s["kind"] == "image" for s in reel.slides)
+    print(f"  {reel.platform} · {len(reel.slides)} slide(s): {images} image(s), "
+          f"{len(reel.slides) - images} video(s)")
+    results, tiles = [], []
+    for s in reel.slides:
+        path = folder / s["file"]
+        if s["kind"] == "image":
+            print(f"  slide {s['n']}: reading text…")
+            text = "" if args.no_ocr else "\n".join(line for line, _ in read_lines(path))
+            results.append({**s, "text": text})
+            tiles.append((str(s["n"]), path))
+        else:
+            print(f"  slide {s['n']}: video")
+            v = analyse_video(path, folder / "frames" / f"{s['n']:02d}", args, indent="    ")
+            frames = v.pop("frames")
+            results.append({**s, **v})
+            if frames:
+                tiles.append((f"{s['n']} video", frames[min(1, len(frames) - 1)][1]))
+
+    reel.duration = sum(r.get("duration", 0) for r in results)
+    sheet = media.contact_sheet(tiles, folder / "slides.jpg", max_tiles=len(tiles))
+    _write_data(folder, reel, slides=results)
+    path = note.write_slides_note(folder, reel, results, sheet)
+
+    words = sum(len(r.get("text", "").split()) for r in results)
+    videos = [r for r in results if r["kind"] == "video"]
+    stats = f"{len(results)} slides · {words} words of text on images"
+    if videos:
+        stats += " · " + " · ".join(f"slide {r['n']}: {_stats(r)}" for r in videos)
+    return path, stats
+
+
+def _write_data(folder: Path, reel, **data) -> None:
+    reel_data = {k: (str(v) if isinstance(v, Path) else v) for k, v in vars(reel).items()}
+    (folder / "data.json").write_text(json.dumps({"reel": reel_data, **data}, ensure_ascii=False, indent=2),
+                                      encoding="utf-8")
+
+
+def _stats(v: dict) -> str:
+    transcript = v.get("transcript") or {}
+    removed = v.get("subtitle_lines_removed")
+    subs = f" ({removed} subtitle lines dropped)" if removed else ""
+    return (f"language {transcript.get('language') or '-'} · {len(transcript.get('text', '').split())} "
+            f"spoken words · {len(v.get('on_screen_text') or [])} on-screen text blocks{subs}")
 
 
 def main(argv: list[str] | None = None) -> int:
