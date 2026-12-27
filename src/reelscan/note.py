@@ -196,7 +196,7 @@ def rebuild_index(library: Path) -> Path:
 
     n = len(rows)
     out = ["# Video library", "", f"{n} video{'' if n == 1 else 's'}. Newest first.", "",
-           "| Saved | Source | Author | Title | Summary | Tags |", "|---|---|---|---|---|---|"]
+           "| Saved | Source | Author | Title | Summary | Tags | PDF |", "|---|---|---|---|---|---|---|"]
     for processed, m, folder in rows:
         title = m.get("title") or ("⏳ pending" if m.get("status") != "done" else m.get("id", ""))
         tags = " ".join(f"#{t}" for t in m.get("tags") or [])
@@ -205,8 +205,10 @@ def rebuild_index(library: Path) -> Path:
         source = PLATFORM_LABEL.get(platform, platform)
         if m.get("kind") == "slides":
             source += " slides"
+        pdf = next((library / folder).glob("*.pdf"), None)
+        pdf_link = f"[PDF](<{folder}/{pdf.name}>)" if pdf else ""
         out.append(f"| {processed[:10]} | {source} | {_cell(author)} | [{_cell(title)}]({folder}/note.md) "
-                   f"| {_cell(m.get('summary', ''))} | {_cell(tags)} |")
+                   f"| {_cell(m.get('summary', ''))} | {_cell(tags)} | {pdf_link} |")
     index = library / "INDEX.md"
     index.write_text("\n".join(out) + "\n", encoding="utf-8")
     return index

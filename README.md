@@ -28,6 +28,7 @@ You can also run the scanner yourself:
 uv run reel https://www.instagram.com/reel/XXXXXXXXXXX/
 uv run reel https://youtu.be/XXXXXXXXXXX
 uv run reel ~/Downloads/screen-recording.mov     # a local video works too
+uv run reel pdf https://www.instagram.com/reel/XXXXXXXXXXX/   # PDF of a finished note
 uv run reel index                                 # rebuild reels/INDEX.md
 ```
 
@@ -41,6 +42,7 @@ reels/
                    timestamped transcript, on-screen text
     frames.jpg     4×3 grid of frames with timestamps
     data.json      the same data, machine readable
+    2026-12-01_some-title.pdf   the designed PDF
     video.mp4      the video itself, max 720p
   2026-12-05_someone_YYYYYYYYYYY/           a slideshow
     note.md        each slide's image and text (video slides: transcript too)
@@ -51,6 +53,14 @@ reels/
 The whole `reels/` folder stays on your Mac. It's in `.gitignore` because the notes contain
 other people's content, so pushing this repo only publishes the tool, never your library.
 The folder is created on the first scan.
+
+## PDFs
+
+Once Claude has written a note, `uv run reel pdf <link>` turns it into a PDF made for that
+video: a header in the source's colours (Instagram or YouTube) with the title, author and a
+QR code that opens the original post, then the summary, the key information, the slides (for
+slideshows) or a grid of frames (for videos), the caption and the full transcript. Claude does
+this for you after each write-up and sends you the PDF.
 
 ## Setup (already done on this Mac)
 
@@ -73,6 +83,7 @@ Put settings in a `.env` file (see [.env.example](.env.example)) or pass them as
 | | `--no-video` | Delete the video after scanning |
 | | `--force` | Scan a reel again even if it's already saved |
 | | `--keep-subtitles` | Keep burned-in subtitles in the on-screen text (they're dropped by default because they repeat the transcript) |
+| `REEL_PDF_LANG=en` | | PDF labels in English instead of Spanish |
 
 ## Limits
 

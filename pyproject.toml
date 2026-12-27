@@ -9,6 +9,7 @@ dependencies = [
     "mlx-whisper>=0.4.2",    # speech-to-text on the Apple Silicon GPU
     "ocrmac>=1.0.0",         # on-screen text via Apple's Vision framework
     "pillow>=10.0",          # contact sheet of frames
+    "reportlab>=4.0",        # designed PDF per note
 ]
 
 [project.scripts]

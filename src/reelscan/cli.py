@@ -2,6 +2,7 @@
 
     reel <url-or-video-file> [...]   scan Instagram reels/slideshows, YouTube videos, local files
     reel index                       rebuild reels/INDEX.md
+    reel pdf [url|id|folder ...]     make a PDF for each finished note (all if none given)
 """
 
 from __future__ import annotations
@@ -170,6 +171,37 @@ def _stats(v: dict) -> str:
             f"spoken words · {len(v.get('on_screen_text') or [])} on-screen text blocks{subs}")
 
 
+def _pdf(targets: list[str], library: Path) -> int:
+    """reel pdf [url | id | folder | note.md ...]: one PDF per finished note (all when none given)."""
+    from .pdf import export
+
+    if targets:
+        notes = []
+        for target in targets:
+            path = Path(target).expanduser()
+            if path.exists():
+                notes.append(path if path.name == "note.md" else path / "note.md")
+            elif found := _existing(library, video_id(target) or target):
+                notes.append(found / "note.md")
+            else:
+                print(f"✗ no saved note for {target}", file=sys.stderr)
+    else:
+        notes = sorted(library.glob("*/note.md"))
+
+    failed = 0
+    for n in notes:
+        if note.read_front_matter(n).get("status") != "done":
+            print(f"• skipped (summary not written yet): {n}")
+            continue
+        try:
+            print(f"✓ {export(n.parent)}")
+        except Exception as e:  # keep going with the others
+            failed += 1
+            print(f"✗ {n.parent.name}: {type(e).__name__}: {e}", file=sys.stderr)
+    note.rebuild_index(library)
+    return 1 if failed else 0
+
+
 def main(argv: list[str] | None = None) -> int:
     _load_env()
     argv = sys.argv[1:] if argv is None else argv
@@ -178,6 +210,8 @@ def main(argv: list[str] | None = None) -> int:
     if argv[:1] == ["index"]:
         print(note.rebuild_index(library))
         return 0
+    if argv[:1] == ["pdf"]:
+        return _pdf(argv[1:], library)
 
     p = argparse.ArgumentParser(prog="reel", description="Scan Instagram reels and YouTube videos into Markdown notes.")
     p.add_argument("targets", nargs="+", help="Instagram/YouTube URLs and/or local video files")
