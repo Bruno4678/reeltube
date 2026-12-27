@@ -135,7 +135,10 @@ def _fetch_slides(ydl: YoutubeDL, raw: dict, entries: list[dict], url: str, dest
             file = next(slides_dir.glob(f"{stem}.*"), None)
             kind = "video"
         elif thumbs := entry.get("thumbnails"):  # an image slide: take the largest version
-            best = max(thumbs, key=lambda t: (t.get("width") or 0) * (t.get("height") or 0))
+            # yt-dlp lists versions worst to best; Instagram often omits the sizes, and the
+            # first entries are small square crops. Largest known size wins, else the last one.
+            best = thumbs[max(range(len(thumbs)), key=lambda i: (
+                (thumbs[i].get("width") or 0) * (thumbs[i].get("height") or 0), i))]
             with ydl.urlopen(Request(best["url"], headers={"Referer": "https://www.instagram.com/"})) as r:
                 ext = _IMAGE_EXT.get(r.headers.get("Content-Type", "").split(";")[0], ".jpg")
                 file = slides_dir / f"{stem}{ext}"
