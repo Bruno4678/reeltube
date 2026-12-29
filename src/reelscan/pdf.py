@@ -182,10 +182,10 @@ class _Kit:
 
         base = dict(fontName=self.font, textColor=INK)
         self.body = ParagraphStyle("body", fontSize=10.5, leading=15, spaceAfter=4, **base)
-        self.label = ParagraphStyle("label", parent=self.body, fontName=self.bold,
+        self.label = ParagraphStyle("label", parent=self.body, fontName=self.bold, keepWithNext=1,
                                     textColor=self.accent, spaceBefore=8, spaceAfter=3)
-        self.heading = ParagraphStyle("h2", fontName=self.bold, fontSize=14, leading=18,
-                                 textColor=INK, spaceBefore=14, spaceAfter=6)
+        self.heading = ParagraphStyle("h2", fontName=self.bold, fontSize=14, leading=18, keepWithNext=1,
+                                      textColor=INK, spaceBefore=14, spaceAfter=6)
         self.small = ParagraphStyle("small", fontSize=8.8, leading=12.5, spaceAfter=3, **base)
         self.muted = ParagraphStyle("muted", parent=self.small, textColor=MUTED)
         self.meta = ParagraphStyle("meta", parent=self.body, textColor=MUTED, fontSize=9.5)
@@ -427,11 +427,12 @@ def _slides(kit: _Kit, folder: Path, data: dict, L: dict) -> list:
         if len(slides) == 1:  # a single image post: show it bigger
             flow.append(kit.image(folder / slides[0]["file"], CONTENT_W, 170 * mm))
         else:
-            t = Table(rows, colWidths=[col_w + 3 * mm, col_w + 3 * mm])
-            t.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"),
-                                   ("ALIGN", (0, 0), (-1, -1), "CENTER"),
-                                   ("BOTTOMPADDING", (0, 0), (-1, -1), 8)]))
-            flow.append(t)
+            for row in rows:  # one table per row, so the heading only sticks to the first
+                t = Table([row], colWidths=[col_w + 3 * mm, col_w + 3 * mm])
+                t.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"),
+                                       ("ALIGN", (0, 0), (-1, -1), "CENTER"),
+                                       ("BOTTOMPADDING", (0, 0), (-1, -1), 8)]))
+                flow.append(t)
 
     for s in slides:
         segments = ((s.get("transcript") or {}).get("segments")) or []
