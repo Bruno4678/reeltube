@@ -15,7 +15,7 @@ from .media import fmt_ts
 
 PENDING = "_Pending: Claude fills this in._"
 FIELDS = ["id", "platform", "kind", "url", "author", "author_name", "source_title", "posted", "processed",
-          "duration", "language", "status", "title", "summary", "tags"]
+          "duration", "language", "status", "title", "summary", "topic", "tags"]
 LONG_VIDEO = 180       # seconds; longer transcripts are grouped into paragraphs
 PARAGRAPH_SECONDS = 60
 PLATFORM_LABEL = {"instagram": "IG", "youtube": "YT", "local": "file"}
@@ -76,6 +76,7 @@ def _head(reel: Reel, kind: str, language: str = "") -> list[str]:
         "status": "pending",
         "title": "",
         "summary": "",
+        "topic": "",
         "tags": [],
     }
     out = ["---", *(f"{k}: {json.dumps(meta[k], ensure_ascii=False)}" for k in FIELDS), "---", ""]
@@ -196,7 +197,7 @@ def rebuild_index(library: Path) -> Path:
 
     n = len(rows)
     out = ["# Video library", "", f"{n} video{'' if n == 1 else 's'}. Newest first.", "",
-           "| Saved | Source | Author | Title | Summary | Tags | PDF |", "|---|---|---|---|---|---|---|"]
+           "| Saved | Topic | Source | Author | Title | Summary | Tags | PDF |", "|---|---|---|---|---|---|---|---|"]
     for processed, m, folder in rows:
         title = m.get("title") or ("⏳ pending" if m.get("status") != "done" else m.get("id", ""))
         tags = " ".join(f"#{t}" for t in m.get("tags") or [])
@@ -207,7 +208,7 @@ def rebuild_index(library: Path) -> Path:
             source += " slides"
         pdf = next((library / folder).glob("*.pdf"), None)
         pdf_link = f"[PDF](<{folder}/{pdf.name}>)" if pdf else ""
-        out.append(f"| {processed[:10]} | {source} | {_cell(author)} | [{_cell(title)}]({folder}/note.md) "
+        out.append(f"| {processed[:10]} | {_cell(m.get('topic', ''))} | {source} | {_cell(author)} | [{_cell(title)}]({folder}/note.md) "
                    f"| {_cell(m.get('summary', ''))} | {_cell(tags)} | {pdf_link} |")
     index = library / "INDEX.md"
     index.write_text("\n".join(out) + "\n", encoding="utf-8")

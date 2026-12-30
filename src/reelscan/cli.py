@@ -3,6 +3,7 @@
     reel <url-or-video-file> [...]   scan Instagram reels/slideshows, YouTube videos, local files
     reel index                       rebuild reels/INDEX.md
     reel pdf [url|id|folder ...]     make a PDF for each finished note (all if none given)
+                                     and file a copy by topic in ~/Downloads/reeltube
 """
 
 from __future__ import annotations
@@ -174,6 +175,7 @@ def _stats(v: dict) -> str:
 def _pdf(targets: list[str], library: Path) -> int:
     """reel pdf [url | id | folder | note.md ...]: one PDF per finished note (all when none given)."""
     from .pdf import export
+    from .topics import file_pdf
 
     if targets:
         notes = []
@@ -190,11 +192,15 @@ def _pdf(targets: list[str], library: Path) -> int:
 
     failed = 0
     for n in notes:
-        if note.read_front_matter(n).get("status") != "done":
+        meta = note.read_front_matter(n)
+        if meta.get("status") != "done":
             print(f"• skipped (summary not written yet): {n}")
             continue
         try:
-            print(f"✓ {export(n.parent)}")
+            pdf = export(n.parent)
+            print(f"✓ {pdf}")
+            if copy := file_pdf(pdf, meta, library):
+                print(f"  → {copy}")
         except Exception as e:  # keep going with the others
             failed += 1
             print(f"✗ {n.parent.name}: {type(e).__name__}: {e}", file=sys.stderr)

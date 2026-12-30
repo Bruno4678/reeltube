@@ -26,8 +26,11 @@ write up what matters. Other sites yt-dlp supports (TikTok, X, Vimeo...) usually
      it scrambles multi-column layouts and misses charts, tables, handwriting and the order of
      arrows or diagrams. Open every slide that has more than a short line of text.
 3. Fill in the note by editing it in place:
-   - Front matter: `title` (8 words max), `summary` (one sentence), `tags` (3–6, lowercase,
-     no `#`) and `status: "done"`. Keep the values JSON-encoded (quoted strings, `[...]` lists).
+   - Front matter: `title` (8 words max), `summary` (one sentence), `topic`, `tags` (3–6,
+     lowercase, no `#`) and `status: "done"`. `topic` names the folder in Downloads where the
+     PDF is filed: check the Topic column of `reels/INDEX.md` and reuse an existing topic when
+     it fits. Otherwise create a broad one in Spanish (1–4 words, e.g. "Recetas", "Viajes")
+     that similar videos can share later. Keep the values JSON-encoded (quoted strings, `[...]` lists).
    - `## Summary`: 2–4 sentences on what the video is about and the takeaway (up to 6 for
      videos over 10 minutes).
    - `## Key information`: bullets with every concrete, reusable detail: people, places and
@@ -48,11 +51,13 @@ write up what matters. Other sites yt-dlp supports (TikTok, X, Vimeo...) usually
      spelling (a name, a brand).
 4. Run `uv run reel pdf <url> [<url> ...]` with the same links. It builds a designed PDF per
    note (`<date>_<title>.pdf` in the note's folder: header with a QR code to the post, summary,
-   key information, slides or frames, caption, transcript) and refreshes `reels/INDEX.md`.
+   key information, slides or frames, caption, transcript), files a copy in
+   `~/Downloads/reeltube/<topic>/` and refreshes `reels/INDEX.md`.
    It only builds notes whose `status` is `"done"`, so fill in the note first. After editing a
-   note again, re-run it: the PDF is rebuilt from the note.
+   note again, re-run it: the PDF is rebuilt from the note. To move
+   a PDF to another folder, change the note's `topic` and re-run it (the old copy is removed).
 5. Reply in chat with each video's title, summary and key information, plus links to its note
-   and PDF. Also send each PDF to the user as a file (SendUserFile or similar, when available).
+   and PDF, and the topic folder it went to. Also send each PDF to the user as a file (SendUserFile or similar, when available).
 
 Write the notes in the language the user is chatting in, unless they ask otherwise. Keep
 quotes from the video in their original language.

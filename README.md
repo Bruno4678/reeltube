@@ -62,6 +62,18 @@ QR code that opens the original post, then the summary, the key information, the
 slideshows) or a grid of frames (for videos), the caption and the full transcript. Claude does
 this for you after each write-up and sends you the PDF.
 
+A copy of each PDF is also filed by topic in your Downloads folder. Claude picks the topic from
+the content and reuses the existing folders for similar videos:
+
+```
+~/Downloads/reeltube/
+  Apps/
+  Inteligencia artificial/
+  Negocios y emprendimiento/
+```
+
+If you change a note's `topic` or `title` and run `uv run reel pdf` again, its copy moves too.
+
 ## Setup (already done on this Mac)
 
 ```bash
@@ -84,6 +96,7 @@ Put settings in a `.env` file (see [.env.example](.env.example)) or pass them as
 | | `--force` | Scan a reel again even if it's already saved |
 | | `--keep-subtitles` | Keep burned-in subtitles in the on-screen text (they're dropped by default because they repeat the transcript) |
 | `REEL_PDF_LANG=en` | | PDF labels in English instead of Spanish |
+| `REEL_TOPICS_DIR=…` | | Folder for the copies filed by topic (default `~/Downloads/reeltube`; leave it empty to turn them off) |
 
 ## Limits
 
